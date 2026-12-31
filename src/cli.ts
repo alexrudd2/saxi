@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { flattenSVG } from "flatten-svg";
-import { Window } from "svgdom";
+import { createSVGWindow } from "svgdom";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import type { Hardware } from "./ebb.js";
@@ -14,9 +14,36 @@ import { Device, defaultPlanOptions, type PlanOptions } from "./planning.js";
 import { connectEBB, startServer } from "./server.js";
 import { formatDuration } from "./util.js";
 
+// CSS absolute units, in px: https://www.w3.org/TR/css-values-4/#absolute-lengths
+const pxPerUnit: Record<string, number> = {
+  px: 1,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  q: 96 / 101.6,
+  pt: 96 / 72,
+  pc: 16,
+};
+
+/**
+ * Convert the size and position of <svg> elements to plain px. svgdom ignores
+ * their units when it computes the viewBox scaling, so "10mm" is read as 10px.
+ * Relative units (%, em, ex) have no fixed size, so they are left alone.
+ */
+function convertViewportsToPx(root: Element): void {
+  for (const svg of root.querySelectorAll("svg")) {
+    for (const name of ["x", "y", "width", "height"]) {
+      const m = /^\s*([-+]?\d*\.?\d+(?:e[-+]?\d+)?)([a-z]+)\s*$/i.exec(svg.getAttribute(name) ?? "");
+      const factor = m && pxPerUnit[m[2].toLowerCase()];
+      if (factor) svg.setAttribute(name, String(Number(m[1]) * factor));
+    }
+  }
+}
+
 function parseSvg(svg: string) {
-  const window = new Window();
+  const window = createSVGWindow();
   window.document.documentElement.innerHTML = svg;
+  convertViewportsToPx(window.document.documentElement);
   return window.document.documentElement;
 }
 
