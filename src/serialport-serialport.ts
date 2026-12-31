@@ -61,6 +61,7 @@ export class SerialPortSerialPort extends EventEmitter implements SerialPort {
           reject(openErr);
           return;
         }
+        this.wakeOnSerialEvents();
         this.connected = true;
         resolve();
       });
@@ -78,6 +79,26 @@ export class SerialPortSerialPort extends EventEmitter implements SerialPort {
       });
     });
   }
+
+  /**
+   * Make sure that Node notices serial events as they happen.
+   *
+   * @serialport/bindings-cpp resolves promises from a native callback. Since
+   * Node 26.4, that no longer runs the promise continuations, so they wait until
+   * something else wakes up the event loop, and a plot stalls for seconds at every
+   * command. Scheduling an immediate wakes it up right away.
+   *
+   * The Windows bindings don't have a poller, so this doesn't help there.
+   *
+   * @see https://github.com/serialport/node-serialport/issues/3151
+   */
+  private wakeOnSerialEvents(): void {
+    const { poller } = this._port.port as unknown as { poller?: EventEmitter };
+    const wake = () => void setImmediate(() => {});
+    poller?.on("readable", wake);
+    poller?.on("writable", wake);
+  }
+
   public setSignals(signals: SerialOutputSignals): Promise<void> {
     return new Promise((resolve, reject) => {
       this._port.set(
